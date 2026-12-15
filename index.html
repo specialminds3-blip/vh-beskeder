@@ -154,6 +154,19 @@ if (window.VHHeader) {
 }
 </script>
 
+<style>
+html body { height: 100vh; height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
+#sharedHeader { flex: 0 0 auto; }
+html body main { flex: 1 1 0; min-height: 0; width: 100%; display: flex; flex-direction: column; margin: 0 auto; overflow: hidden; }
+html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-weight: 700; text-align: center; margin: 6px 0 0; color: #244b5a; }
+#clock { flex: 0 0 auto; text-align: center; font-size: clamp(42px, 12vw, 72px); font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; color: #244b5a; margin: 2px 0 18px; }
+#messageScroll { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: 0 2px 12px; }
+#bottomControls { flex: 0 0 auto; padding-top: 8px; padding-bottom: env(safe-area-inset-bottom, 0px); }
+#bottomControls #read { margin: 6px 0 0; width: 100%; }
+#bottomControls #version { margin: 0; }
+#bottomControls #notice { margin: 0 0 4px; }
+#bottomControls #notice:empty { display: none; }
+</style>
 </head>
 
 <body>
@@ -219,6 +232,8 @@ if (window.VHHeader) {
          alt="Vores Hverdag">
 
     <div class="date" id="date"></div>
+    <div id="clock" aria-label="Aktuel tid"></div>
+    <div id="messageScroll">
 
     <section class="messages"
              id="messages"
@@ -230,15 +245,12 @@ if (window.VHHeader) {
 
     </section>
 
-    <button id="read" disabled>
-        🔊 Læs beskeder
-    </button>
-
-    <div id="notice" role="status"></div>
-
-    <footer id="version">
-        VH Beskeder · 1.2.4
-    </footer>
+    </div>
+    <div id="bottomControls">
+        <div id="notice" role="status"></div>
+        <footer id="version">VH Beskeder · 1.2.5</footer>
+        <button id="read" disabled>🔊 Læs beskeder</button>
+    </div>
 
 </main>
 
@@ -267,16 +279,20 @@ let signature = '';
 // =====================================
 
 function date() {
+    const now = new Date();
+    const label = now.toLocaleDateString('da-DK', {
+        weekday: 'long', day: 'numeric', month: 'long'
+    });
     document.getElementById('date').textContent =
-        new Date().toLocaleDateString('da-DK', {
-            weekday: 'long',
-            day: 'numeric',
-            month: 'long'
-        });
+        label.charAt(0).toUpperCase() + label.slice(1);
+    document.getElementById('clock').textContent =
+        now.toLocaleTimeString('da-DK', {
+            hour: '2-digit', minute: '2-digit', hour12: false
+        }).replace('.', ':');
 }
 
 date();
-
+setInterval(date, 1000);
 
 // =====================================
 // VIS BESKEDER
