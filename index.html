@@ -237,7 +237,7 @@ if (window.VHHeader) {
     <div id="notice" role="status"></div>
 
     <footer id="version">
-        VH Beskeder · 1.2.3
+        VH Beskeder · 1.2.4
     </footer>
 
 </main>
@@ -337,6 +337,24 @@ const useFully =
     typeof fully !== 'undefined' &&
     typeof fully.textToSpeech === 'function';
 
+const usePortalFully = useFully && window.parent !== window &&
+    new URLSearchParams(location.search).get('vhPortal') === '1';
+let portalSpeechId = null;
+let portalSpeechSequence = 0;
+
+window.addEventListener('message', e => {
+    if (!usePortalFully || e.origin !== location.origin ||
+        e.source !== window.parent || !speaking || !portalSpeechId ||
+        e.data?.id !== portalSpeechId) return;
+    if (e.data.type === 'VH_TTS_DONE') {
+        notice.textContent = '';
+        finishSpeech();
+    } else if (e.data.type === 'VH_TTS_ERROR') {
+        notice.textContent = 'Oplæsning kunne ikke gennemføres.';
+        finishSpeech();
+    }
+});
+
 let voices = [];
 
 function refreshVoices() {
@@ -360,6 +378,7 @@ if (synth) {
 // =====================================
 
 function finishSpeech() {
+    portalSpeechId = null;
 
     clearTimeout(speechTimer);
 
@@ -387,7 +406,10 @@ function stopSpeech() {
 
     try {
 
-        if (useFully) {
+        if (usePortalFully) {
+            if (portalSpeechId) window.parent.postMessage(
+                {type:'VH_TTS_STOP', id:portalSpeechId}, location.origin);
+        } else if (useFully) {
 
             if (typeof fully.stopTextToSpeech === 'function') {
                 fully.stopTextToSpeech();
@@ -477,6 +499,13 @@ function speak() {
 // =====================================
 // ANDROID MED FULLY KIOSK BROWSER
 // =====================================
+
+    if (usePortalFully) {
+        portalSpeechId = Date.now() + '-' + (++portalSpeechSequence);
+        speechTimer = setTimeout(stopSpeech, Math.max(30000, text.length * 150 + 15000));
+        window.parent.postMessage({type:'VH_TTS_START', id:portalSpeechId, text}, location.origin);
+        return;
+    }
 
     if (useFully) {
 
