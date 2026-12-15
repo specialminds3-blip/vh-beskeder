@@ -1,24 +1,778 @@
-<!doctype html><html lang="da"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#244b5a"><meta name="apple-mobile-web-app-capable" content="yes"><link rel="manifest" href="manifest.json"><link rel="apple-touch-icon" href="icon-192.png"><title>VH Beskeder</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f2f7fb;color:#1f2d3d;font-family:Arial,sans-serif;padding:max(18px,env(safe-area-inset-top)) 18px max(18px,env(safe-area-inset-bottom));}main{max-width:800px;margin:auto}h1{text-align:center;font-size:clamp(32px,6vw,42px);margin:16px 0 12px}.date{text-align:center;font-size:23px;margin-bottom:24px}.messages{background:white;border-radius:28px;padding:20px;box-shadow:0 8px 18px #0002;min-height:160px}.message{font-size:clamp(24px,5vw,30px);padding:18px 8px;border-bottom:2px solid #eee;overflow-wrap:anywhere}.message:last-child{border:0}.time{font-weight:bold;color:#2f6fed;margin-right:12px}.status{text-align:center;font-size:25px;padding:25px 4px}button{width:100%;margin-top:22px;border:0;border-radius:24px;padding:22px;font-size:clamp(24px,5vw,30px);font-weight:bold;color:white;background:#2f80ed;box-shadow:0 6px 14px #0003;cursor:pointer}button:active{transform:scale(.98)}button:disabled{opacity:.55}footer{text-align:center;color:#586575;font-size:14px;margin-top:22px}#notice{font-size:17px;text-align:center;margin-top:15px} </style><link rel="stylesheet" href="vh-theme.css"><link rel="stylesheet" href="../vh-faelles/vh-header.css"><script src="../vh-faelles/vh-header.js"></script><style>.vh-connected .vh-heading,.vh-connected main>img.vh-logo{display:none!important}.vh-connected body{padding-top:0}.vh-connected main{padding-top:0!important}
-#sharedHeader{width:100%;min-width:0}#sharedHeader .vh-shared-header h1{padding:0;min-height:0;white-space:normal}#sharedHeader .vh-shared-header button{min-width:0;box-shadow:none}#sharedHeader .vh-shared-header{padding-top:max(8px,env(safe-area-inset-top))}</style><script>if(window.VHHeader)document.documentElement.classList.add("vh-connected");</script></head><body><div id="sharedHeader"></div><script>(function(){if(!window.VHHeader)return;try{const embedded=window.parent!==window;const h=VHHeader.mount(document.getElementById('sharedHeader'),{title:'Beskeder',logoUrl:'../vh-faelles/vh-logo.png',onAdmin:undefined,onBack:embedded?()=>window.parent.postMessage({type:'VH_BACK'},location.origin):undefined});const measure=()=>document.documentElement.style.setProperty('--vh-actual-header',h.element.offsetHeight+'px');measure();if(window.ResizeObserver)new ResizeObserver(measure).observe(h.element);if(embedded)window.parent.postMessage({type:'VH_HEADER_READY'},location.origin);}catch(e){document.documentElement.classList.remove('vh-connected');document.getElementById('sharedHeader').replaceChildren();}})();</script><main><div class="vh-heading"><h1>Beskeder</h1></div><img class="vh-logo" src="vh-logo.png" alt="Vores Hverdag"><div class="date" id="date"></div><section class="messages" id="messages" aria-live="polite"><div class="status">Henter beskeder...</div></section><button id="read" disabled>🔊 Læs beskeder</button><div id="notice" role="status"></div><footer id="version">VH Beskeder · 1.2.2</footer></main><script>
+
+<!doctype html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#244b5a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+
+<title>VH Beskeder</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: #f2f7fb;
+    color: #1f2d3d;
+    font-family: Arial, sans-serif;
+    padding: max(18px, env(safe-area-inset-top)) 18px max(18px, env(safe-area-inset-bottom));
+}
+
+main {
+    max-width: 800px;
+    margin: auto;
+}
+
+h1 {
+    text-align: center;
+    font-size: clamp(32px, 6vw, 42px);
+    margin: 16px 0 12px;
+}
+
+.date {
+    text-align: center;
+    font-size: 23px;
+    margin-bottom: 24px;
+}
+
+.messages {
+    background: white;
+    border-radius: 28px;
+    padding: 20px;
+    box-shadow: 0 8px 18px #0002;
+    min-height: 160px;
+}
+
+.message {
+    font-size: clamp(24px, 5vw, 30px);
+    padding: 18px 8px;
+    border-bottom: 2px solid #eee;
+    overflow-wrap: anywhere;
+}
+
+.message:last-child {
+    border: 0;
+}
+
+.time {
+    font-weight: bold;
+    color: #2f6fed;
+    margin-right: 12px;
+}
+
+.status {
+    text-align: center;
+    font-size: 25px;
+    padding: 25px 4px;
+}
+
+button {
+    width: 100%;
+    margin-top: 22px;
+    border: 0;
+    border-radius: 24px;
+    padding: 22px;
+    font-size: clamp(24px, 5vw, 30px);
+    font-weight: bold;
+    color: white;
+    background: #2f80ed;
+    box-shadow: 0 6px 14px #0003;
+    cursor: pointer;
+}
+
+button:active {
+    transform: scale(.98);
+}
+
+button:disabled {
+    opacity: .55;
+}
+
+footer {
+    text-align: center;
+    color: #586575;
+    font-size: 14px;
+    margin-top: 22px;
+}
+
+#notice {
+    font-size: 17px;
+    text-align: center;
+    margin-top: 15px;
+}
+</style>
+
+<link rel="stylesheet" href="vh-theme.css">
+<link rel="stylesheet" href="../vh-faelles/vh-header.css">
+<script src="../vh-faelles/vh-header.js"></script>
+
+<style>
+.vh-connected .vh-heading,
+.vh-connected main > img.vh-logo {
+    display: none !important;
+}
+
+.vh-connected body {
+    padding-top: 0;
+}
+
+.vh-connected main {
+    padding-top: 0 !important;
+}
+
+#sharedHeader {
+    width: 100%;
+    min-width: 0;
+}
+
+#sharedHeader .vh-shared-header h1 {
+    padding: 0;
+    min-height: 0;
+    white-space: normal;
+}
+
+#sharedHeader .vh-shared-header button {
+    min-width: 0;
+    box-shadow: none;
+}
+
+#sharedHeader .vh-shared-header {
+    padding-top: max(8px, env(safe-area-inset-top));
+}
+</style>
+
+<script>
+if (window.VHHeader) {
+    document.documentElement.classList.add("vh-connected");
+}
+</script>
+
+</head>
+
+<body>
+
+<div id="sharedHeader"></div>
+
+<script>
+(function() {
+    if (!window.VHHeader) return;
+
+    try {
+        const embedded = window.parent !== window;
+
+        const h = VHHeader.mount(
+            document.getElementById('sharedHeader'),
+            {
+                title: 'Beskeder',
+                logoUrl: '../vh-faelles/vh-logo.png',
+                onAdmin: undefined,
+                onBack: embedded
+                    ? () => window.parent.postMessage(
+                        {type: 'VH_BACK'},
+                        location.origin
+                    )
+                    : undefined
+            }
+        );
+
+        const measure = () =>
+            document.documentElement.style.setProperty(
+                '--vh-actual-header',
+                h.element.offsetHeight + 'px'
+            );
+
+        measure();
+
+        if (window.ResizeObserver) {
+            new ResizeObserver(measure).observe(h.element);
+        }
+
+        if (embedded) {
+            window.parent.postMessage(
+                {type: 'VH_HEADER_READY'},
+                location.origin
+            );
+        }
+
+    } catch (e) {
+        document.documentElement.classList.remove('vh-connected');
+        document.getElementById('sharedHeader').replaceChildren();
+    }
+})();
+</script>
+
+<main>
+
+    <div class="vh-heading">
+        <h1>Beskeder</h1>
+    </div>
+
+    <img class="vh-logo"
+         src="vh-logo.png"
+         alt="Vores Hverdag">
+
+    <div class="date" id="date"></div>
+
+    <section class="messages"
+             id="messages"
+             aria-live="polite">
+
+        <div class="status">
+            Henter beskeder...
+        </div>
+
+    </section>
+
+    <button id="read" disabled>
+        🔊 Læs beskeder
+    </button>
+
+    <div id="notice" role="status"></div>
+
+    <footer id="version">
+        VH Beskeder · 1.2.3
+    </footer>
+
+</main>
+
+<script>
+
+// =====================================
+// GOOGLE SHEETS
+// =====================================
+
 const API_URL = 'https://script.google.com/macros/s/AKfycbw3dbtjTVkL6GQAQT8o4E_mKA909kr1tERxvSHm_wtGz-4uPn6fxtyX3pQ4gkGOEx4W/exec';
-const box=document.getElementById('messages'), read=document.getElementById('read'), notice=document.getElementById('notice');let items=[],loaded=false,busy=false,autoAttempted=false,speaking=false,pendingUpdate=false,signature='';
-function date(){document.getElementById('date').textContent=new Date().toLocaleDateString('da-DK',{weekday:'long',day:'numeric',month:'long'});}date();
-function status(text){const el=document.createElement('div');el.className='status';el.textContent=text;box.replaceChildren(el);}
-function render(){if(!items.length){status('Der er ingen beskeder i dag.');return;}box.replaceChildren(...items.map(item=>{const el=document.createElement('div');el.className='message';if(item.start){const t=document.createElement('span');t.className='time';t.textContent=item.start;el.append(t);}const title=document.createElement('span');title.textContent=item.title;el.append(title);return el;}));}
-let utterance=null, speechTimer=null;
-const synth=window.speechSynthesis;
-let voices=[];
-function refreshVoices(){if(synth)voices=synth.getVoices();}
-refreshVoices();if(synth)synth.addEventListener('voiceschanged',refreshVoices);
-function finishSpeech(){clearTimeout(speechTimer);speaking=false;utterance=null;read.textContent='🔊 Læs beskeder';if(pendingUpdate&&!document.hidden)location.reload();}
-function speak(){if(!loaded||!synth)return;if(speaking){const old=utterance;utterance=null;clearTimeout(speechTimer);speaking=false;synth.cancel();read.textContent='🔊 Læs beskeder';notice.textContent='';if(pendingUpdate&&!document.hidden)location.reload();return;}
-const text=items.length?'Du har følgende beskeder. '+items.map(i=>(i.start?'Klokken '+i.start.replace(':','.')+'. ':'')+i.title+'.').join(' '):'Der er ingen beskeder i dag.';
-const u=new SpeechSynthesisUtterance(text);utterance=u;u.lang='da-DK';u.rate=.9;u.pitch=1;refreshVoices();const voice=voices.find(v=>v.lang.toLowerCase().replace('_','-')==='da-dk')||voices.find(v=>v.lang.toLowerCase().startsWith('da'));if(voice)u.voice=voice;
-u.onstart=()=>{if(utterance!==u)return;clearTimeout(speechTimer);notice.textContent='';};u.onend=()=>{if(utterance===u)finishSpeech();};u.onerror=e=>{if(utterance!==u)return;notice.textContent='Oplæsning kunne ikke startes ('+(e.error||'ukendt fejl')+').';finishSpeech();};
-speaking=true;read.textContent='⏹ Stop oplæsning';notice.textContent='Starter oplæsning…';speechTimer=setTimeout(()=>{if(utterance!==u)return;utterance=null;synth.cancel();notice.textContent='Ingen lydstart. Prøv igen, og kontrollér lydstyrken.';finishSpeech();},8000);try{synth.speak(u);}catch(e){notice.textContent='Oplæsning kunne ikke startes.';finishSpeech();}}
-read.addEventListener('click',speak);
-async function load(){if(busy)return;busy=true;date();const controller=new AbortController();const timeout=setTimeout(()=>controller.abort(),15000);try{const res=await fetch(API_URL,{cache:'no-store',signal:controller.signal});if(!res.ok)throw Error('HTTP');const data=await res.json();if(!Array.isArray(data))throw Error('Format');const next=data.filter(x=>x&&x.title!=null).map(x=>({start:String(x.start??'').trim(),title:String(x.title)}));const key=JSON.stringify(next);items=next;if(!loaded||key!==signature){render();signature=key;}loaded=true;read.disabled=!('speechSynthesis' in window);if(read.disabled)notice.textContent='Oplæsning understøttes ikke på denne enhed.';}catch(e){if(!loaded){status('Kunne ikke hente beskeder.');read.disabled=true;}notice.textContent=loaded?'Viser sidst hentede beskeder. Prøver igen om lidt.':'Prøver igen om lidt.';}finally{clearTimeout(timeout);busy=false;}}
-load();setInterval(load,60000);document.addEventListener('visibilitychange',()=>{if(!document.hidden){load();if(pendingUpdate&&!speaking)location.reload();}else if('speechSynthesis' in window){utterance=null;speechSynthesis.cancel();finishSpeech();}});
-if('serviceWorker' in navigator){let hadController=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(hadController){pendingUpdate=true;if(!speaking&&!document.hidden)location.reload();}hadController=true;});navigator.serviceWorker.register('./sw.js').then(reg=>{reg.update().catch(()=>{});setInterval(()=>reg.update().catch(()=>{}),60000);}).catch(()=>{});}
-</script></body></html>
+
+const box = document.getElementById('messages');
+const read = document.getElementById('read');
+const notice = document.getElementById('notice');
+
+let items = [];
+let loaded = false;
+let busy = false;
+let speaking = false;
+let pendingUpdate = false;
+let signature = '';
+
+
+// =====================================
+// DATO
+// =====================================
+
+function date() {
+    document.getElementById('date').textContent =
+        new Date().toLocaleDateString('da-DK', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'long'
+        });
+}
+
+date();
+
+
+// =====================================
+// VIS BESKEDER
+// =====================================
+
+function status(text) {
+    const el = document.createElement('div');
+
+    el.className = 'status';
+    el.textContent = text;
+
+    box.replaceChildren(el);
+}
+
+function render() {
+
+    if (!items.length) {
+        status('Der er ingen beskeder i dag.');
+        return;
+    }
+
+    box.replaceChildren(
+        ...items.map(item => {
+
+            const el = document.createElement('div');
+            el.className = 'message';
+
+            if (item.start) {
+                const t = document.createElement('span');
+
+                t.className = 'time';
+                t.textContent = item.start;
+
+                el.append(t);
+            }
+
+            const title = document.createElement('span');
+            title.textContent = item.title;
+
+            el.append(title);
+
+            return el;
+        })
+    );
+}
+
+
+// =====================================
+// OPLÆSNING
+// =====================================
+
+let utterance = null;
+let speechTimer = null;
+
+const synth = window.speechSynthesis;
+
+const useFully =
+    typeof fully !== 'undefined' &&
+    typeof fully.textToSpeech === 'function';
+
+let voices = [];
+
+function refreshVoices() {
+    if (synth) {
+        voices = synth.getVoices();
+    }
+}
+
+refreshVoices();
+
+if (synth) {
+    synth.addEventListener(
+        'voiceschanged',
+        refreshVoices
+    );
+}
+
+
+// =====================================
+// AFSLUT OPLÆSNING
+// =====================================
+
+function finishSpeech() {
+
+    clearTimeout(speechTimer);
+
+    speaking = false;
+    utterance = null;
+
+    read.textContent = '🔊 Læs beskeder';
+
+    if (pendingUpdate && !document.hidden) {
+        location.reload();
+    }
+}
+
+
+// =====================================
+// STOP OPLÆSNING
+// =====================================
+
+function stopSpeech() {
+
+    utterance = null;
+    speaking = false;
+
+    clearTimeout(speechTimer);
+
+    try {
+
+        if (useFully) {
+
+            if (typeof fully.stopTextToSpeech === 'function') {
+                fully.stopTextToSpeech();
+            }
+
+        } else if (synth) {
+
+            synth.cancel();
+
+        }
+
+    } catch (e) {}
+
+    notice.textContent = '';
+
+    finishSpeech();
+}
+
+
+// =====================================
+// FULLY AFSLUTNINGSSIGNALER
+// =====================================
+
+window.vhFullySpeechDone = function() {
+
+    if (useFully && speaking) {
+
+        notice.textContent = '';
+
+        finishSpeech();
+    }
+};
+
+window.vhFullySpeechError = function() {
+
+    if (useFully && speaking) {
+
+        notice.textContent =
+            'Oplæsning kunne ikke gennemføres.';
+
+        finishSpeech();
+    }
+};
+
+
+// =====================================
+// START OPLÆSNING
+// =====================================
+
+function speak() {
+
+    if (!loaded || (!useFully && !synth)) {
+        return;
+    }
+
+    if (speaking) {
+        stopSpeech();
+        return;
+    }
+
+    const text = items.length
+
+        ? 'Du har følgende beskeder. ' +
+
+          items.map(i =>
+
+              (i.start
+                  ? 'Klokken ' +
+                    i.start.replace(':', '.') +
+                    '. '
+                  : ''
+              ) +
+
+              i.title + '.'
+
+          ).join(' ')
+
+        : 'Der er ingen beskeder i dag.';
+
+    speaking = true;
+
+    read.textContent = '⏹ Stop oplæsning';
+
+    notice.textContent = '';
+
+
+// =====================================
+// ANDROID MED FULLY KIOSK BROWSER
+// =====================================
+
+    if (useFully) {
+
+        try {
+
+            if (typeof fully.bind === 'function') {
+
+                try {
+                    fully.bind(
+                        'ttsUtteranceDone',
+                        'window.vhFullySpeechDone();'
+                    );
+
+                    fully.bind(
+                        'ttsUtteranceError',
+                        'window.vhFullySpeechError();'
+                    );
+                } catch (e) {
+                    // Oplæsning fortsætter uden callback.
+                }
+            }
+
+            // Reserve, hvis Fully ikke sender
+            // signal om afsluttet oplæsning.
+
+            speechTimer = setTimeout(
+                stopSpeech,
+                Math.max(
+                    30000,
+                    text.length * 150 + 15000
+                )
+            );
+
+            fully.textToSpeech(text, 'da_DK');
+
+        } catch (e) {
+
+            notice.textContent =
+                'Fully oplæsning kunne ikke startes.';
+
+            finishSpeech();
+        }
+
+        return;
+    }
+
+
+// =====================================
+// IPHONE, IPAD OG ALMINDELIGE BROWSERE
+// =====================================
+
+    const u = new SpeechSynthesisUtterance(text);
+
+    utterance = u;
+
+    u.lang = 'da-DK';
+    u.rate = .9;
+    u.pitch = 1;
+
+    refreshVoices();
+
+    const voice = voices.find(v =>
+        v.lang.toLowerCase().replace('_', '-') === 'da-dk'
+    ) || voices.find(v =>
+        v.lang.toLowerCase().startsWith('da')
+    );
+
+    if (voice) {
+        u.voice = voice;
+    }
+
+    u.onstart = () => {
+
+        if (utterance !== u) return;
+
+        clearTimeout(speechTimer);
+
+        notice.textContent = '';
+    };
+
+    u.onend = () => {
+
+        if (utterance === u) {
+            finishSpeech();
+        }
+    };
+
+    u.onerror = e => {
+
+        if (utterance !== u) return;
+
+        notice.textContent =
+            'Oplæsning kunne ikke startes (' +
+            (e.error || 'ukendt fejl') +
+            ').';
+
+        finishSpeech();
+    };
+
+    notice.textContent = 'Starter oplæsning…';
+
+    speechTimer = setTimeout(() => {
+
+        if (utterance !== u) return;
+
+        utterance = null;
+
+        synth.cancel();
+
+        notice.textContent =
+            'Ingen lydstart. Prøv igen, og kontrollér lydstyrken.';
+
+        finishSpeech();
+
+    }, 8000);
+
+    try {
+
+        synth.speak(u);
+
+    } catch (e) {
+
+        notice.textContent =
+            'Oplæsning kunne ikke startes.';
+
+        finishSpeech();
+    }
+}
+
+read.addEventListener('click', speak);
+
+window.addEventListener('pagehide', () => {
+
+    if (speaking) {
+        stopSpeech();
+    }
+});
+
+
+// =====================================
+// HENT BESKEDER
+// =====================================
+
+async function load() {
+
+    if (busy) return;
+
+    busy = true;
+
+    date();
+
+    const controller = new AbortController();
+
+    const timeout = setTimeout(
+        () => controller.abort(),
+        15000
+    );
+
+    try {
+
+        const res = await fetch(API_URL, {
+            cache: 'no-store',
+            signal: controller.signal
+        });
+
+        if (!res.ok) {
+            throw Error('HTTP');
+        }
+
+        const data = await res.json();
+
+        if (!Array.isArray(data)) {
+            throw Error('Format');
+        }
+
+        const next = data
+
+            .filter(x => x && x.title != null)
+
+            .map(x => ({
+                start: String(x.start ?? '').trim(),
+                title: String(x.title)
+            }));
+
+        const key = JSON.stringify(next);
+
+        items = next;
+
+        if (!loaded || key !== signature) {
+
+            render();
+
+            signature = key;
+        }
+
+        loaded = true;
+
+        read.disabled = !(useFully || synth);
+
+        if (read.disabled) {
+
+            notice.textContent =
+                'Oplæsning understøttes ikke på denne enhed.';
+        }
+
+    } catch (e) {
+
+        if (!loaded) {
+
+            status('Kunne ikke hente beskeder.');
+
+            read.disabled = true;
+        }
+
+        notice.textContent = loaded
+
+            ? 'Viser sidst hentede beskeder. Prøver igen om lidt.'
+
+            : 'Prøver igen om lidt.';
+
+    } finally {
+
+        clearTimeout(timeout);
+
+        busy = false;
+    }
+}
+
+load();
+
+setInterval(load, 60000);
+
+
+// =====================================
+// STOP VED SKIFT AF SIDE
+// =====================================
+
+document.addEventListener('visibilitychange', () => {
+
+    if (!document.hidden) {
+
+        load();
+
+        if (pendingUpdate && !speaking) {
+            location.reload();
+        }
+
+    } else if (speaking) {
+
+        stopSpeech();
+    }
+});
+
+
+// =====================================
+// AUTOMATISK PWA-OPDATERING
+// =====================================
+
+if ('serviceWorker' in navigator) {
+
+    let hadController =
+        !!navigator.serviceWorker.controller;
+
+    navigator.serviceWorker.addEventListener(
+        'controllerchange',
+        () => {
+
+            if (hadController) {
+
+                pendingUpdate = true;
+
+                if (!speaking && !document.hidden) {
+                    location.reload();
+                }
+            }
+
+            hadController = true;
+        }
+    );
+
+    navigator.serviceWorker.register('./sw.js')
+
+        .then(reg => {
+
+            reg.update().catch(() => {});
+
+            setInterval(
+                () => reg.update().catch(() => {}),
+                60000
+            );
+        })
+
+        .catch(() => {});
+}
+
+</script>
+
+</body>
+</html>
