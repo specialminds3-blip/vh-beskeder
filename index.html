@@ -167,7 +167,13 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
 #bottomControls #notice { margin: 0 0 4px; }
 #bottomControls #notice:empty { display: none; }
 </style>
-</head>
+<style>
+#simAdmin { border:0; border-radius:18px; padding:24px; width:min(85vw,420px); color:#244b5a; background:white; }
+#simAdmin::backdrop {background:#0008}
+#simAdmin input,#simAdmin button,#simBanner button {font:inherit; padding:12px; border-radius:12px; border:1px solid #244b5a; margin:5px 0; width:100%; box-sizing:border-box;}
+#simBanner {background:#fff0c2;color:#624600;padding:8px;border-radius:12px;text-align:center;flex-shrink:0;}
+#simBanner button {background:white;color:#244b5a;}
+</style></head>
 
 <body>
 
@@ -185,12 +191,9 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
             {
                 title: 'Beskeder',
                 logoUrl: '../vh-faelles/vh-logo.png',
-                onAdmin: undefined,
+                onAdmin: () => openSimulationAdmin(),
                 onBack: embedded
-                    ? () => window.parent.postMessage(
-                        {type: 'VH_BACK'},
-                        location.origin
-                    )
+                    ? () => { endSimulation(false); window.parent.postMessage({type: 'VH_BACK'}, location.origin); }
                     : undefined
             }
         );
@@ -233,6 +236,8 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
 
     <div class="date" id="date"></div>
     <div id="clock" aria-label="Aktuel tid"></div>
+    <div id="simBanner" hidden><strong id="simLabel"></strong><button id="simStop">Afslut simulering</button></div>
+    <dialog id="simAdmin"><h2>Simulér dato</h2><label for="simDate">Vælg dato</label><input id="simDate" type="date"><button id="simStart">Simulér valgt dato</button><button id="simCancel">Luk</button></dialog>
     <div id="messageScroll">
 
     <section class="messages"
@@ -248,7 +253,7 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
     </div>
     <div id="bottomControls">
         <div id="notice" role="status"></div>
-        <footer id="version">VH Beskeder · 1.2.5</footer>
+        <footer id="version">VH Beskeder · 1.2.6</footer>
         <button id="read" disabled>🔊 Læs beskeder</button>
     </div>
 
@@ -260,7 +265,7 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
 // GOOGLE SHEETS
 // =====================================
 
-const API_URL = 'https://script.google.com/macros/s/AKfycbw3dbtjTVkL6GQAQT8o4E_mKA909kr1tERxvSHm_wtGz-4uPn6fxtyX3pQ4gkGOEx4W/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbwTtCjWRNhVi8RwE4DWa0P_drKFRZOKxmTK0XwEujNpF9qA0ETMbLDkbp7HLgvxeyY/exec';
 
 const box = document.getElementById('messages');
 const read = document.getElementById('read');
@@ -272,6 +277,34 @@ let busy = false;
 let speaking = false;
 let pendingUpdate = false;
 let signature = '';
+let simulatedDate = '', simDeadline = 0, simTimer = null;
+let requestGeneration = 0, activeController = null;
+const simAdmin = document.getElementById('simAdmin');
+const simInput = document.getElementById('simDate');
+const simBanner = document.getElementById('simBanner');
+function localDate() { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`; }
+function openSimulationAdmin() { simInput.value = simulatedDate || localDate(); if (!simAdmin.open) simAdmin.showModal(); }
+function switchDate() {
+    if (speaking) stopSpeech();
+    requestGeneration++; if (activeController) activeController.abort();
+    busy = false; loaded = false; items = []; signature = ''; read.disabled = true;
+    notice.textContent = ''; status('Henter beskeder...'); date(); load();
+}
+function endSimulation(reload = true) {
+    if (!simulatedDate) return;
+    clearTimeout(simTimer); simulatedDate = ''; simDeadline = 0; simBanner.hidden = true;
+    if (reload) switchDate(); else { requestGeneration++; if (activeController) activeController.abort(); busy = false; loaded = false; items = []; signature = ''; read.disabled = true; if (speaking) stopSpeech(); date(); status('Henter beskeder...'); }
+}
+document.getElementById('simStart').onclick = () => {
+    if (!simInput.value || !simInput.checkValidity()) return;
+    simulatedDate = simInput.value; simAdmin.close(); simBanner.hidden = false;
+    clearTimeout(simTimer); simDeadline = Date.now()+20000; simTimer = setTimeout(endSimulation,20000); switchDate();
+};
+document.getElementById('simCancel').onclick = () => simAdmin.close();
+document.getElementById('simStop').onclick = () => endSimulation();
+let logoTaps = 0, lastTap = 0;
+document.querySelector('main > img.vh-logo').addEventListener('click', () => { const t=Date.now(); logoTaps=t-lastTap>800?1:logoTaps+1; lastTap=t; if(logoTaps===3){logoTaps=0;openSimulationAdmin();} });
+
 
 
 // =====================================
@@ -280,7 +313,9 @@ let signature = '';
 
 function date() {
     const now = new Date();
-    const label = now.toLocaleDateString('da-DK', {
+    const shown = simulatedDate ? new Date(simulatedDate+'T12:00:00') : now;
+    if (simulatedDate) document.getElementById('simLabel').textContent = 'Simuleret dato · '+Math.max(0,Math.ceil((simDeadline-Date.now())/1000))+' sek.';
+    const label = shown.toLocaleDateString('da-DK', {
         weekday: 'long', day: 'numeric', month: 'long'
     });
     document.getElementById('date').textContent =
@@ -292,7 +327,7 @@ function date() {
 }
 
 date();
-setInterval(date, 1000);
+setInterval(() => { if (simulatedDate && Date.now() >= simDeadline) endSimulation(); date(); }, 1000);
 
 // =====================================
 // VIS BESKEDER
@@ -310,7 +345,7 @@ function status(text) {
 function render() {
 
     if (!items.length) {
-        status('Der er ingen beskeder i dag.');
+        status((simulatedDate ? 'Der er ingen beskeder på den valgte dato.' : 'Der er ingen beskeder i dag.'));
         return;
     }
 
@@ -503,7 +538,7 @@ function speak() {
 
           ).join(' ')
 
-        : 'Der er ingen beskeder i dag.';
+        : (simulatedDate ? 'Der er ingen beskeder på den valgte dato.' : 'Der er ingen beskeder i dag.');
 
     speaking = true;
 
@@ -654,6 +689,7 @@ function speak() {
 read.addEventListener('click', speak);
 
 window.addEventListener('pagehide', () => {
+    endSimulation(false);
 
     if (speaking) {
         stopSpeech();
@@ -670,10 +706,12 @@ async function load() {
     if (busy) return;
 
     busy = true;
+    const generation = requestGeneration;
 
     date();
 
     const controller = new AbortController();
+    activeController = controller;
 
     const timeout = setTimeout(
         () => controller.abort(),
@@ -682,7 +720,7 @@ async function load() {
 
     try {
 
-        const res = await fetch(API_URL, {
+        const res = await fetch(API_URL + (simulatedDate ? "?date=" + encodeURIComponent(simulatedDate) : ""), {
             cache: 'no-store',
             signal: controller.signal
         });
@@ -692,6 +730,7 @@ async function load() {
         }
 
         const data = await res.json();
+        if (generation !== requestGeneration) return;
 
         if (!Array.isArray(data)) {
             throw Error('Format');
@@ -728,6 +767,7 @@ async function load() {
         }
 
     } catch (e) {
+        if (generation !== requestGeneration) return;
 
         if (!loaded) {
 
@@ -746,7 +786,7 @@ async function load() {
 
         clearTimeout(timeout);
 
-        busy = false;
+        if (generation === requestGeneration) { busy = false; activeController = null; }
     }
 }
 
@@ -760,6 +800,7 @@ setInterval(load, 60000);
 // =====================================
 
 document.addEventListener('visibilitychange', () => {
+    if (document.hidden) endSimulation(false);
 
     if (!document.hidden) {
 
