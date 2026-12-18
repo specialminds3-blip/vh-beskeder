@@ -168,9 +168,15 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
 #bottomControls #notice:empty { display: none; }
 </style>
 <style>
-#simAdmin { border:0; border-radius:18px; padding:24px; width:min(85vw,420px); color:#244b5a; background:white; }
+#simAdmin { border:0; border-radius:18px; padding:20px; width:min(90vw,440px); max-height:85vh; max-height:85dvh; overflow-y:auto; color:#244b5a; background:white; }
 #simAdmin::backdrop {background:#0008}
 #simAdmin input,#simAdmin button,#simBanner button {font:inherit; padding:12px; border-radius:12px; border:1px solid #244b5a; margin:5px 0; width:100%; box-sizing:border-box;}
+#simAdmin h2 {margin:0 0 16px;}
+#simAdmin h3 {margin:18px 0 8px;}
+#simAdmin label {display:block;font-weight:600;margin-top:8px;}
+#simAdmin .admin-note {font-size:14px;line-height:1.4;margin:8px 0;}
+#simAdmin .admin-secondary {background:white;color:#244b5a;box-shadow:none;}
+#simAdmin #calendarFeedback:empty {display:none;}
 #simBanner {background:#fff0c2;color:#624600;padding:8px;border-radius:12px;text-align:center;flex-shrink:0;}
 #simBanner button {background:white;color:#244b5a;}
 </style></head>
@@ -237,7 +243,23 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
     <div class="date" id="date"></div>
     <div id="clock" aria-label="Aktuel tid"></div>
     <div id="simBanner" hidden><strong id="simLabel"></strong><button id="simStop">Afslut simulering</button></div>
-    <dialog id="simAdmin"><h2>Simulér dato</h2><label for="simDate">Vælg dato</label><input id="simDate" type="date"><button id="simStart">Simulér valgt dato</button><button id="simCancel">Luk</button></dialog>
+    <dialog id="simAdmin">
+        <h2>Admin · Beskeder</h2>
+        <h3>Kalenderforbindelse</h3>
+        <label for="calendarUrl">Apps Script-link</label>
+        <input id="calendarUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
+        <label for="calendarKey">Adgangsnøgle</label>
+        <input id="calendarKey" type="password" autocomplete="new-password" spellcheck="false" autocapitalize="off" placeholder="Indtast adgangsnøglen">
+        <p class="admin-note" id="calendarKeyState"></p>
+        <button id="calendarSave">Gem og tilslut</button>
+        <p class="admin-note" id="calendarFeedback" role="status"></p>
+        <button id="calendarClear" class="admin-secondary">Fjern kalenderforbindelse</button>
+        <h3>Simulér dato</h3>
+        <label for="simDate">Vælg dato</label>
+        <input id="simDate" type="date">
+        <button id="simStart">Simulér valgt dato</button>
+        <button id="simCancel" class="admin-secondary">Luk</button>
+    </dialog>
     <div id="messageScroll">
 
     <section class="messages"
@@ -253,7 +275,7 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
     </div>
     <div id="bottomControls">
         <div id="notice" role="status"></div>
-        <footer id="version">VH Beskeder · 1.2.6</footer>
+        <footer id="version">VH Beskeder · 1.2.7</footer>
         <button id="read" disabled>🔊 Læs beskeder</button>
     </div>
 
@@ -265,7 +287,29 @@ html body main .date { flex: 0 0 auto; font-size: clamp(24px, 6vw, 36px); font-w
 // GOOGLE SHEETS
 // =====================================
 
-const API_URL = 'https://script.google.com/macros/s/AKfycbwTtCjWRNhVi8RwE4DWa0P_drKFRZOKxmTK0XwEujNpF9qA0ETMbLDkbp7HLgvxeyY/exec';
+const CALENDAR_SETTINGS_KEY = 'vh-beskeder-calendar-v1';
+
+function validCalendarUrl(value) {
+    try {
+        const url = new URL(value);
+        return url.origin === 'https://script.google.com' &&
+            !url.username && !url.password && !url.search && !url.hash &&
+            /^\/macros\/s\/[A-Za-z0-9_-]+\/exec$/.test(url.pathname);
+    } catch (e) { return false; }
+}
+
+function readCalendarSettings() {
+    try {
+        const value = JSON.parse(localStorage.getItem(CALENDAR_SETTINGS_KEY) || 'null');
+        if (value && validCalendarUrl(value.url) &&
+            typeof value.key === 'string' && value.key.length >= 32) {
+            return {url: value.url, key: value.key};
+        }
+    } catch (e) {}
+    return null;
+}
+
+let calendarSettings = readCalendarSettings();
 
 const box = document.getElementById('messages');
 const read = document.getElementById('read');
@@ -283,7 +327,62 @@ const simAdmin = document.getElementById('simAdmin');
 const simInput = document.getElementById('simDate');
 const simBanner = document.getElementById('simBanner');
 function localDate() { const n = new Date(); return `${n.getFullYear()}-${String(n.getMonth()+1).padStart(2,'0')}-${String(n.getDate()).padStart(2,'0')}`; }
-function openSimulationAdmin() { simInput.value = simulatedDate || localDate(); if (!simAdmin.open) simAdmin.showModal(); }
+const calendarUrlInput = document.getElementById('calendarUrl');
+const calendarKeyInput = document.getElementById('calendarKey');
+const calendarFeedback = document.getElementById('calendarFeedback');
+const calendarKeyState = document.getElementById('calendarKeyState');
+
+function refreshCalendarAdmin() {
+    calendarUrlInput.value = calendarSettings ? calendarSettings.url : '';
+    calendarKeyInput.value = '';
+    calendarKeyState.textContent = calendarSettings
+        ? 'Nøgle er gemt på denne enhed. Lad feltet stå tomt for at beholde den.'
+        : 'Indtast linket og den hemmelige nøgle fra Apps Script.';
+    document.getElementById('calendarClear').disabled = !calendarSettings;
+}
+function openSimulationAdmin() {
+    simInput.value = simulatedDate || localDate();
+    refreshCalendarAdmin();
+    calendarFeedback.textContent = '';
+    if (!simAdmin.open) simAdmin.showModal();
+}
+simAdmin.addEventListener('close', () => { calendarKeyInput.value = ''; });
+document.getElementById('calendarSave').onclick = () => {
+    const url = calendarUrlInput.value.trim();
+    const enteredKey = calendarKeyInput.value.trim();
+    const key = enteredKey || (calendarSettings && calendarSettings.url === url ? calendarSettings.key : '');
+    if (!validCalendarUrl(url)) {
+        calendarFeedback.textContent = 'Indtast et gyldigt Google Apps Script-link, der slutter med /exec.';
+        return;
+    }
+    if (!key || key.length < 32) {
+        calendarFeedback.textContent = 'Indtast en adgangsnøgle på mindst 32 tegn.';
+        return;
+    }
+    try {
+        localStorage.setItem(CALENDAR_SETTINGS_KEY, JSON.stringify({url, key}));
+    } catch (e) {
+        calendarFeedback.textContent = 'Kunne ikke gemme indstillingerne på denne enhed.';
+        return;
+    }
+    calendarSettings = {url,key};
+    refreshCalendarAdmin();
+    calendarFeedback.textContent = 'Gemt. Kontrollerer kalenderforbindelsen…';
+    switchDate();
+};
+document.getElementById('calendarClear').onclick = () => {
+    if (!window.confirm('Vil du fjerne kalenderforbindelsen fra denne enhed?')) return;
+    try {
+        localStorage.removeItem(CALENDAR_SETTINGS_KEY);
+    } catch (e) {
+        calendarFeedback.textContent = 'Kunne ikke fjerne indstillingerne.';
+        return;
+    }
+    calendarSettings = null;
+    refreshCalendarAdmin();
+    calendarFeedback.textContent = 'Kalenderforbindelsen er fjernet.';
+    switchDate();
+};
 function switchDate() {
     if (speaking) stopSpeech();
     requestGeneration++; if (activeController) activeController.abort();
@@ -704,6 +803,15 @@ window.addEventListener('pagehide', () => {
 async function load() {
 
     if (busy) return;
+    if (!calendarSettings) {
+        loaded = false;
+        items = [];
+        signature = '';
+        read.disabled = true;
+        status('Beskeder er ikke tilsluttet endnu.');
+        notice.textContent = '';
+        return;
+    }
 
     busy = true;
     const generation = requestGeneration;
@@ -720,8 +828,16 @@ async function load() {
 
     try {
 
-        const res = await fetch(API_URL + (simulatedDate ? "?date=" + encodeURIComponent(simulatedDate) : ""), {
+        const configuration = calendarSettings;
+        const payload = {key: configuration.key};
+        if (simulatedDate) payload.date = simulatedDate;
+        const res = await fetch(configuration.url, {
+            method: 'POST',
+            headers: {'Content-Type': 'text/plain;charset=UTF-8'},
+            body: JSON.stringify(payload),
+            credentials: 'omit',
             cache: 'no-store',
+            redirect: 'follow',
             signal: controller.signal
         });
 
@@ -733,6 +849,17 @@ async function load() {
         if (generation !== requestGeneration) return;
 
         if (!Array.isArray(data)) {
+            if (data && data.ok === false && data.error === 'Adgang afvist') {
+                if (speaking) stopSpeech();
+                items = [];
+                signature = '';
+                loaded = false;
+                read.disabled = true;
+                status('Kunne ikke få adgang til beskeder.');
+                notice.textContent = 'Kontrollér kalenderforbindelsen i admin.';
+                if (simAdmin.open) calendarFeedback.textContent = 'Adgang afvist. Kontrollér link og adgangsnøgle.';
+                return;
+            }
             throw Error('Format');
         }
 
@@ -757,6 +884,8 @@ async function load() {
         }
 
         loaded = true;
+        notice.textContent = '';
+        if (simAdmin.open) calendarFeedback.textContent = 'Kalenderforbindelsen virker.';
 
         read.disabled = !(useFully || synth);
 
@@ -781,6 +910,7 @@ async function load() {
             ? 'Viser sidst hentede beskeder. Prøver igen om lidt.'
 
             : 'Prøver igen om lidt.';
+        if (simAdmin.open) calendarFeedback.textContent = 'Kunne ikke forbinde til kalenderen. Kontrollér link og internetforbindelse.';
 
     } finally {
 
