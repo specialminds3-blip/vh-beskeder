@@ -245,6 +245,13 @@ html body{padding-bottom:0}
  #bottomControls #version{font-size:11px}
 }
 
+/* Læsemarkering: en tydelig ramme om den aktive besked og en markering af
+   det aktuelle ord, når browseren leverer præcise ordpositioner. */
+#messages .message.vh-speaking-message{background:#fff7d5;color:#17212b;border-radius:12px;outline:3px solid #d59b23;outline-offset:-3px}
+#messages .message.vh-speaking-message .time{color:#17212b}
+#messages .vh-speaking-word{background:#ffcf38;color:#111;box-shadow:0 0 0 2px #ffcf38;border-radius:3px}
+#simAdmin .vh-speech-settings label{display:flex;align-items:center;gap:12px;font-weight:600;line-height:1.35;margin:12px 0}
+#simAdmin .vh-speech-settings input[type=checkbox]{width:24px;height:24px;min-width:24px;flex-shrink:0;margin:0;padding:0;accent-color:#21834e}
 </style></head>
 
 <body>
@@ -265,7 +272,7 @@ html body{padding-bottom:0}
                 logoUrl: '../vh-faelles/vh-logo.png',
                 onAdmin: () => openSimulationAdmin(),
                 onBack: embedded
-                    ? () => { endSimulation(false); window.parent.postMessage({type: 'VH_BACK'}, location.origin); }
+                    ? () => { cancelAutoRead(); if(speaking)stopSpeech(); endSimulation(false); window.parent.postMessage({type: 'VH_BACK'}, location.origin); }
                     : undefined
             }
         );
@@ -319,6 +326,14 @@ html body{padding-bottom:0}
 <button type="button" class="vh-color-choice" data-color="#000000" aria-pressed="false"><span class="vh-color-swatch vh-color-black"></span>Sort</button>
 <label class="vh-color-choice vh-palette"><span class="vh-color-swatch vh-color-custom"></span>Vælg farve<input type="color" id="viewColorInput" aria-label="Vælg en valgfri baggrundsfarve"></label>
 </div><div class="vh-color-current"><span class="vh-preview"></span><span class="vh-current-text"></span></div><button type="button" class="vh-color-reset">Gendan standardbaggrund</button></div><button type="button" class="vh-save-view" id="vhSaveView">Gem visningsindstillinger</button><p class="vh-view-result" id="vhViewResult" role="status"></p></details>
+        <details class="vh-view-settings vh-speech-settings" id="vhSpeechDetails">
+            <summary>Oplæsning</summary>
+            <label><input id="vhAutoRead" type="checkbox"> Læs automatisk ved åbning</label>
+            <label><input id="vhHighlight" type="checkbox"> Fremhæv tekst under oplæsning</label>
+            <p class="vh-view-hint">Markerer det aktuelle ord, når enheden understøtter det. Ellers fremhæves den besked, der læses op.</p>
+            <button type="button" class="vh-save-view" id="vhSaveSpeech">Gem oplæsningsindstillinger</button>
+            <p id="vhSpeechFeedback" class="vh-view-result" role="status"></p>
+        </details>
         <h3>Kalenderforbindelse</h3>
         <label for="calendarUrl">Apps Script-link</label>
         <input id="calendarUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
@@ -349,7 +364,7 @@ html body{padding-bottom:0}
     </div>
     <div id="bottomControls">
         <div id="notice" role="status"></div>
-        <footer id="version">VH Beskeder · 1.2.8</footer>
+        <footer id="version">VH Beskeder · 1.2.9</footer>
         <div class="vh-read-footer"><button id="read" class="vh-read-button" type="button" aria-pressed="false" disabled>🔊 Læs op</button></div>
     </div>
 
@@ -463,6 +478,60 @@ function readCalendarSettings() {
 }
 
 let calendarSettings = readCalendarSettings();
+const SPEECH_SETTINGS_KEY='vh-beskeder-speech-v1';
+function readSpeechSettings(){
+    try{
+        const v=JSON.parse(localStorage.getItem(SPEECH_SETTINGS_KEY)||'null');
+        return {auto:v?.auto===true,highlight:v?.highlight===true};
+    }catch(e){return {auto:false,highlight:false}}
+}
+let speechSettings=readSpeechSettings();
+let autoReadHandled=false,autoReadTimer=null;
+// Ved automatisk service-worker-opdatering: gentag ikke en allerede
+// håndteret åbning, men behold normal adfærd ved ny åbning af appen.
+const AUTO_RELOAD_KEY='vh-beskeder-auto-reload-v1';
+try{
+    const stamp=Number(sessionStorage.getItem(AUTO_RELOAD_KEY));
+    sessionStorage.removeItem(AUTO_RELOAD_KEY);
+    if(stamp>0&&Date.now()-stamp<15000&&performance.getEntriesByType('navigation')[0]?.type==='reload')autoReadHandled=true;
+}catch(e){}
+function reloadAfterUpdate(){
+    if(autoReadHandled)try{sessionStorage.setItem(AUTO_RELOAD_KEY,String(Date.now()))}catch(e){}
+    location.reload();
+}
+function cancelAutoRead(){
+    autoReadHandled=true;
+    clearTimeout(autoReadTimer);autoReadTimer=null;
+}
+function maybeAutoRead(){
+    if(autoReadHandled||!loaded)return;
+    autoReadHandled=true;
+    if(!speechSettings.auto||!items.length||simulatedDate||simAdmin.open||document.hidden||read.disabled||speaking)return;
+    // Portalen kan samtidig læse appnavnet op. I Fully afbryder portalens TTS-bro
+    // navneoplæsningen; i almindelige browsere gives navnet lidt ekstra tid.
+    const delay=window.parent!==window&&!useFully?2500:350;
+    autoReadTimer=setTimeout(()=>{
+        autoReadTimer=null;
+        if(!document.hidden&&!simAdmin.open&&!simulatedDate&&speechSettings.auto&&loaded&&items.length&&!speaking&&!read.disabled)
+            startSpeech(true);
+    },delay);
+}
+function openSpeechAdmin(){
+    document.getElementById('vhSpeechDetails').open=false;
+    document.getElementById('vhAutoRead').checked=speechSettings.auto;
+    document.getElementById('vhHighlight').checked=speechSettings.highlight;
+    document.getElementById('vhSpeechFeedback').textContent='';
+}
+document.getElementById('vhSaveSpeech').onclick=()=>{
+    const result=document.getElementById('vhSpeechFeedback');
+    const next={auto:document.getElementById('vhAutoRead').checked,highlight:document.getElementById('vhHighlight').checked};
+    try{
+        localStorage.setItem(SPEECH_SETTINGS_KEY,JSON.stringify(next));
+        speechSettings=next;
+        cancelAutoRead();
+        result.textContent='Gemt. Automatisk oplæsning gælder næste gang, Beskeder åbnes.';
+    }catch(e){result.textContent='Kunne ikke gemme indstillingerne. Prøv igen.'}
+};
 
 const box = document.getElementById('messages');
 const read = document.getElementById('read');
@@ -494,7 +563,9 @@ function refreshCalendarAdmin() {
     document.getElementById('calendarClear').disabled = !calendarSettings;
 }
 function openSimulationAdmin() {
+    cancelAutoRead();
     vhViewOpen();
+    openSpeechAdmin();
     simInput.value = simulatedDate || localDate();
     refreshCalendarAdmin();
     calendarFeedback.textContent = '';
@@ -539,6 +610,7 @@ document.getElementById('calendarClear').onclick = () => {
     switchDate();
 };
 function switchDate() {
+    cancelAutoRead();
     if (speaking) stopSpeech();
     requestGeneration++; if (activeController) activeController.abort();
     busy = false; loaded = false; items = []; signature = ''; read.disabled = true;
@@ -619,7 +691,19 @@ function render() {
             }
 
             const title = document.createElement('span');
-            title.textContent = item.title;
+            title.className='vh-message-title';
+            // Bevar den oprindelige tekst og dens mellemrum. Ordpositionerne svarer
+            // til JavaScripts UTF-16-indeks, som Web Speech API bruger.
+            for(const match of item.title.matchAll(/\s+|\S+/g)){
+                if(/^\s+$/.test(match[0]))title.append(document.createTextNode(match[0]));
+                else{
+                    const word=document.createElement('span');
+                    word.dataset.start=String(match.index);
+                    word.dataset.end=String(match.index+match[0].length);
+                    word.textContent=match[0];
+                    title.append(word);
+                }
+            }
 
             el.append(title);
 
@@ -633,325 +717,184 @@ function render() {
 // OPLÆSNING
 // =====================================
 
-let utterance = null;
-let speechTimer = null;
-
-const synth = window.speechSynthesis;
-
-const useFully =
-    typeof fully !== 'undefined' &&
-    typeof fully.textToSpeech === 'function';
-
-const usePortalFully = useFully && window.parent !== window &&
-    new URLSearchParams(location.search).get('vhPortal') === '1';
-let portalSpeechId = null;
-let portalSpeechSequence = 0;
-
-window.addEventListener('message', e => {
-    if (!usePortalFully || e.origin !== location.origin ||
-        e.source !== window.parent || !speaking || !portalSpeechId ||
-        e.data?.id !== portalSpeechId) return;
-    if (e.data.type === 'VH_TTS_DONE') {
-        notice.textContent = '';
-        finishSpeech();
-    } else if (e.data.type === 'VH_TTS_ERROR') {
-        notice.textContent = 'Oplæsning kunne ikke gennemføres.';
-        finishSpeech();
-    }
-});
-
-let voices = [];
-
-function refreshVoices() {
-    if (synth) {
-        voices = synth.getVoices();
-    }
+let utterance=null,speechTimer=null;
+let speechQueue=[],speechIndex=0,activePart=null,activeCard=null,activeWord=null;
+let speechRun=0,portalSpeechId=null,portalSpeechSequence=0;
+const synth=window.speechSynthesis;
+const useFully=typeof fully!=='undefined'&&typeof fully.textToSpeech==='function';
+const usePortalFully=useFully&&window.parent!==window&&new URLSearchParams(location.search).get('vhPortal')==='1';
+let voices=[];
+function refreshVoices(){
+    try{if(synth)voices=synth.getVoices()}catch(e){}
 }
-
 refreshVoices();
+if(synth)synth.addEventListener('voiceschanged',refreshVoices);
 
-if (synth) {
-    synth.addEventListener(
-        'voiceschanged',
-        refreshVoices
-    );
+function clearWord(){
+    if(activeWord)activeWord.classList.remove('vh-speaking-word');
+    activeWord=null;
 }
-
-
-// =====================================
-// AFSLUT OPLÆSNING
-// =====================================
-
-function finishSpeech() {
-    portalSpeechId = null;
-
-    clearTimeout(speechTimer);
-
-    speaking = false;
-    utterance = null;
-
-    read.textContent = '🔊 Læs op';
-    read.setAttribute('aria-pressed','false');
-
-    if (pendingUpdate && !document.hidden) {
-        location.reload();
+function clearHighlight(){
+    clearWord();
+    if(activeCard)activeCard.classList.remove('vh-speaking-message');
+    activeCard=null;
+}
+function highlightPart(part){
+    clearHighlight();
+    if(!speechSettings.highlight||part.itemIndex===null)return;
+    activeCard=box.querySelectorAll('.message')[part.itemIndex]||null;
+    if(activeCard){
+        activeCard.classList.add('vh-speaking-message');
+        try{activeCard.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}
     }
 }
-
-
-// =====================================
-// STOP OPLÆSNING
-// =====================================
-
-function stopSpeech() {
-
-    utterance = null;
-    speaking = false;
-
+function highlightBoundary(e,part){
+    if(!activeCard||activePart!==part||(e.name&&e.name!=='word'))return;
+    const pos=Number(e.charIndex);
+    if(!Number.isFinite(pos))return;
+    clearWord();
+    if(part.timeStart!==null&&pos>=part.timeStart&&pos<part.timeEnd){
+        activeWord=activeCard.querySelector('.time');
+    }else if(pos>=part.titleOffset&&pos<part.titleOffset+part.titleLength){
+        const index=pos-part.titleOffset;
+        activeWord=[...activeCard.querySelectorAll('.vh-message-title [data-start]')].find(w=>index>=Number(w.dataset.start)&&index<Number(w.dataset.end))||null;
+    }
+    if(activeWord){
+        activeWord.classList.add('vh-speaking-word');
+        try{activeWord.scrollIntoView({block:'nearest',behavior:'smooth'})}catch(e){}
+    }
+}
+function makeSpeechQueue(){
+    if(!items.length)return [{text:simulatedDate?'Der er ingen beskeder på den valgte dato.':'Der er ingen beskeder i dag.',itemIndex:null}];
+    const parts=items.map((item,index)=>{
+        const intro=index===0?'Du har følgende beskeder. ':'';
+        const clock=item.start?'Klokken '+item.start.replace(':','.')+'. ':'';
+        const suffix=/[.!?]$/.test(item.title.trim())?'':'.';
+        return {text:intro+clock+item.title+suffix,itemIndex:index,titleOffset:intro.length+clock.length,titleLength:item.title.length,
+            timeStart:item.start?intro.length:null,timeEnd:intro.length+clock.length};
+    });
+    // Uden fremhævning bevares den tidligere sammenhængende oplæsning.
+    if(!speechSettings.highlight)return [{text:parts.map(p=>p.text).join(' '),itemIndex:null}];
+    return parts;
+}
+function finishSpeech(){
+    ++speechRun;
+    portalSpeechId=null;clearTimeout(speechTimer);speechTimer=null;
+    speaking=false;utterance=null;activePart=null;speechQueue=[];speechIndex=0;
+    clearHighlight();
+    read.textContent='🔊 Læs op';read.setAttribute('aria-pressed','false');
+    if(pendingUpdate&&!document.hidden)reloadAfterUpdate();
+}
+function stopSpeech(message=''){
+    const id=portalSpeechId;
+    speaking=false;utterance=null;portalSpeechId=null;
     clearTimeout(speechTimer);
-
-    try {
-
-        if (usePortalFully) {
-            if (portalSpeechId) window.parent.postMessage(
-                {type:'VH_TTS_STOP', id:portalSpeechId}, location.origin);
-        } else if (useFully) {
-
-            if (typeof fully.stopTextToSpeech === 'function') {
-                fully.stopTextToSpeech();
-            }
-
-        } else if (synth) {
-
-            synth.cancel();
-
-        }
-
-    } catch (e) {}
-
-    notice.textContent = '';
-
+    try{
+        if(usePortalFully){
+            if(id)window.parent.postMessage({type:'VH_TTS_STOP',id},location.origin);
+        }else if(useFully){
+            if(typeof fully.stopTextToSpeech==='function')fully.stopTextToSpeech();
+        }else if(synth)synth.cancel();
+    }catch(e){}
+    notice.textContent=message;
     finishSpeech();
 }
-
-
-// =====================================
-// FULLY AFSLUTNINGSSIGNALER
-// =====================================
-
-window.vhFullySpeechDone = function() {
-
-    if (useFully && speaking) {
-
-        notice.textContent = '';
-
-        finishSpeech();
-    }
-};
-
-window.vhFullySpeechError = function() {
-
-    if (useFully && speaking) {
-
-        notice.textContent =
-            'Oplæsning kunne ikke gennemføres.';
-
-        finishSpeech();
-    }
-};
-
-
-// =====================================
-// START OPLÆSNING
-// =====================================
-
-function speak() {
-
-    if (!loaded || (!useFully && !synth)) {
-        return;
-    }
-
-    if (speaking) {
-        stopSpeech();
-        return;
-    }
-
-    const text = items.length
-
-        ? 'Du har følgende beskeder. ' +
-
-          items.map(i =>
-
-              (i.start
-                  ? 'Klokken ' +
-                    i.start.replace(':', '.') +
-                    '. '
-                  : ''
-              ) +
-
-              i.title + '.'
-
-          ).join(' ')
-
-        : (simulatedDate ? 'Der er ingen beskeder på den valgte dato.' : 'Der er ingen beskeder i dag.');
-
-    speaking = true;
-
-    read.textContent = '■ Stop oplæsning';
-    read.setAttribute('aria-pressed','true');
-
-    notice.textContent = '';
-
-
-// =====================================
-// ANDROID MED FULLY KIOSK BROWSER
-// =====================================
-
-    if (usePortalFully) {
-        portalSpeechId = Date.now() + '-' + (++portalSpeechSequence);
-        speechTimer = setTimeout(stopSpeech, Math.max(30000, text.length * 150 + 15000));
-        window.parent.postMessage({type:'VH_TTS_START', id:portalSpeechId, text}, location.origin);
-        return;
-    }
-
-    if (useFully) {
-
-        try {
-
-            if (typeof fully.bind === 'function') {
-
-                try {
-                    fully.bind(
-                        'ttsUtteranceDone',
-                        'window.vhFullySpeechDone();'
-                    );
-
-                    fully.bind(
-                        'ttsUtteranceError',
-                        'window.vhFullySpeechError();'
-                    );
-                } catch (e) {
-                    // Oplæsning fortsætter uden callback.
-                }
-            }
-
-            // Reserve, hvis Fully ikke sender
-            // signal om afsluttet oplæsning.
-
-            speechTimer = setTimeout(
-                stopSpeech,
-                Math.max(
-                    30000,
-                    text.length * 150 + 15000
-                )
-            );
-
-            fully.textToSpeech(text, 'da_DK');
-
-        } catch (e) {
-
-            notice.textContent =
-                'Fully oplæsning kunne ikke startes.';
-
-            finishSpeech();
-        }
-
-        return;
-    }
-
-
-// =====================================
-// IPHONE, IPAD OG ALMINDELIGE BROWSERE
-// =====================================
-
-    const u = new SpeechSynthesisUtterance(text);
-
-    utterance = u;
-
-    u.lang = 'da-DK';
-    u.rate = .9;
-    u.pitch = 1;
-
-    refreshVoices();
-
-    const voice = voices.find(v =>
-        v.lang.toLowerCase().replace('_', '-') === 'da-dk'
-    ) || voices.find(v =>
-        v.lang.toLowerCase().startsWith('da')
-    );
-
-    if (voice) {
-        u.voice = voice;
-    }
-
-    u.onstart = () => {
-
-        if (utterance !== u) return;
-
-        clearTimeout(speechTimer);
-
-        notice.textContent = '';
-    };
-
-    u.onend = () => {
-
-        if (utterance === u) {
-            finishSpeech();
-        }
-    };
-
-    u.onerror = e => {
-
-        if (utterance !== u) return;
-
-        notice.textContent =
-            'Oplæsning kunne ikke startes (' +
-            (e.error || 'ukendt fejl') +
-            ').';
-
-        finishSpeech();
-    };
-
-    notice.textContent = 'Starter oplæsning…';
-
-    speechTimer = setTimeout(() => {
-
-        if (utterance !== u) return;
-
-        utterance = null;
-
-        synth.cancel();
-
-        notice.textContent =
-            'Ingen lydstart. Prøv igen, og kontrollér lydstyrken.';
-
-        finishSpeech();
-
-    }, 8000);
-
-    try {
-
-        synth.speak(u);
-
-    } catch (e) {
-
-        notice.textContent =
-            'Oplæsning kunne ikke startes.';
-
-        finishSpeech();
-    }
+function completePart(){
+    if(!speaking||!activePart)return;
+    clearTimeout(speechTimer);speechTimer=null;
+    portalSpeechId=null;utterance=null;activePart=null;clearHighlight();
+    ++speechIndex;
+    if(speechIndex>=speechQueue.length){notice.textContent='';finishSpeech();return}
+    const run=speechRun;
+    // Giv Fully tid til at afslutte sin callback før næste besked sendes.
+    speechTimer=setTimeout(()=>{if(speaking&&run===speechRun)playPart()},100);
 }
-
-read.addEventListener('click', speak);
-
-window.addEventListener('pagehide', () => {
-    endSimulation(false);
-
-    if (speaking) {
-        stopSpeech();
-    }
+function failSpeech(message){
+    notice.textContent=message;
+    finishSpeech();
+}
+window.addEventListener('message',e=>{
+    if(!usePortalFully||e.origin!==location.origin||e.source!==window.parent||!speaking||!portalSpeechId||e.data?.id!==portalSpeechId)return;
+    if(e.data.type==='VH_TTS_DONE')completePart();
+    else if(e.data.type==='VH_TTS_ERROR')failSpeech('Oplæsning kunne ikke gennemføres. Tryk Læs op for at prøve igen.');
 });
-
+window.vhFullySpeechDone=()=>{
+    if(useFully&&!usePortalFully&&speaking&&activePart)completePart();
+};
+window.vhFullySpeechError=()=>{
+    if(useFully&&!usePortalFully&&speaking&&activePart)failSpeech('Oplæsning kunne ikke gennemføres. Tryk Læs op for at prøve igen.');
+};
+function playPart(){
+    if(!speaking)return;
+    const part=speechQueue[speechIndex];
+    if(!part){finishSpeech();return}
+    activePart=part;
+    highlightPart(part);
+    const run=speechRun,text=part.text;
+    const watchdog=()=>{if(speaking&&run===speechRun&&activePart===part)stopSpeech('Oplæsningen stoppede. Tryk Læs op for at prøve igen.')};
+    if(usePortalFully){
+        portalSpeechId=Date.now()+'-'+(++portalSpeechSequence);
+        speechTimer=setTimeout(watchdog,Math.max(30000,text.length*150+15000));
+        window.parent.postMessage({type:'VH_TTS_START',id:portalSpeechId,text},location.origin);
+        return;
+    }
+    if(useFully){
+        try{
+            if(typeof fully.bind==='function'){
+                try{
+                    fully.bind('ttsUtteranceDone','window.vhFullySpeechDone();');
+                    fully.bind('ttsUtteranceError','window.vhFullySpeechError();');
+                }catch(e){}
+            }
+            speechTimer=setTimeout(watchdog,Math.max(30000,text.length*150+15000));
+            fully.textToSpeech(text,'da_DK');
+        }catch(e){failSpeech('Fully oplæsning kunne ikke startes.')}
+        return;
+    }
+    try{
+        const u=new SpeechSynthesisUtterance(text);
+        utterance=u;u.lang='da-DK';u.rate=.9;u.pitch=1;
+        refreshVoices();
+        const voice=voices.find(v=>v.lang.toLowerCase().replace('_','-')==='da-dk')||voices.find(v=>v.lang.toLowerCase().startsWith('da'));
+        if(voice)u.voice=voice;
+        u.onstart=()=>{
+            if(utterance!==u)return;
+            clearTimeout(speechTimer);
+            speechTimer=setTimeout(watchdog,Math.max(30000,text.length*200+15000));
+            notice.textContent='';
+        };
+        u.onboundary=e=>{if(utterance===u)highlightBoundary(e,part)};
+        u.onend=()=>{if(utterance===u)completePart()};
+        u.onerror=()=>{
+            if(utterance!==u)return;
+            failSpeech('Oplæsningen kunne ikke startes eller blev afbrudt. Tryk Læs op for at prøve igen.');
+        };
+        notice.textContent='Starter oplæsning…';
+        speechTimer=setTimeout(()=>{
+            if(utterance!==u)return;
+            stopSpeech('Ingen lydstart. Tryk Læs op, og kontrollér lydstyrken.');
+        },8000);
+        synth.speak(u);
+    }catch(e){failSpeech('Oplæsning kunne ikke startes. Tryk Læs op for at prøve igen.')}
+}
+function startSpeech(automatic=false){
+    if(!loaded||(!useFully&&!synth)||speaking||document.hidden||simAdmin.open)return;
+    clearTimeout(autoReadTimer);autoReadTimer=null;
+    ++speechRun;speechQueue=makeSpeechQueue();speechIndex=0;speaking=true;
+    read.textContent='■ Stop oplæsning';read.setAttribute('aria-pressed','true');notice.textContent='';
+    playPart();
+}
+function speak(){
+    cancelAutoRead();
+    if(speaking){stopSpeech();return}
+    startSpeech();
+}
+read.addEventListener('click',speak);
+window.addEventListener('pagehide',()=>{
+    cancelAutoRead();
+    endSimulation(false);
+    if(speaking)stopSpeech();
+});
 
 // =====================================
 // HENT BESKEDER
@@ -1031,6 +974,9 @@ async function load() {
 
         const key = JSON.stringify(next);
 
+        // En ændring under oplæsning må ikke få markeringen til at pege på en
+        // anden besked. Afslut den gamle kø før en ny liste vises.
+        if (speaking && key !== signature) stopSpeech();
         items = next;
 
         if (!loaded || key !== signature) {
@@ -1051,6 +997,7 @@ async function load() {
             notice.textContent =
                 'Oplæsning understøttes ikke på denne enhed.';
         }
+        maybeAutoRead();
 
     } catch (e) {
         if (generation !== requestGeneration) return;
@@ -1087,14 +1034,14 @@ setInterval(load, 60000);
 // =====================================
 
 document.addEventListener('visibilitychange', () => {
-    if (document.hidden) endSimulation(false);
+    if (document.hidden) {cancelAutoRead();endSimulation(false);}
 
     if (!document.hidden) {
 
         load();
 
         if (pendingUpdate && !speaking) {
-            location.reload();
+            reloadAfterUpdate();
         }
 
     } else if (speaking) {
@@ -1122,7 +1069,7 @@ if ('serviceWorker' in navigator) {
                 pendingUpdate = true;
 
                 if (!speaking && !document.hidden) {
-                    location.reload();
+                    reloadAfterUpdate();
                 }
             }
 

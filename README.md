@@ -1,5 +1,12 @@
-# VH Beskeder 1.2.0
-Upload alle filer til roden af vh-beskeder og aktivér GitHub Pages. Installer fra Safari via Føj til hjemmeskærm.
-Appen bruger samme Google Apps Script URL og felter (start, title) som den tidligere portal. Ingen ændring af Apps Script nødvendig, hvis endpointet stadig fungerer og tillader adgang fra den nye adresse. Ingen beskeder gemmes permanent. Ved netfejl vises eventuelle sidst hentede beskeder i den åbne session. Oplæsning kan kræve et tryk på iOS. Ved nye versioner ændres cacheversion i sw.js og versionsnummer i index.html. Opdateringer genindlæses automatisk, når muligt uden at afbryde oplæsning. Test på iPhone og i portalens iframe anbefales.
+# VH Beskeder 1.2.9
 
-Oplæsning startes kun ved tryk. Stop med samme knap. Test på iPhone.
+Upload de ændrede filer index.html og sw.js til roden af vh-beskeder. Bevar øvrige filer.
+Kalenderlink, adgangsnøgle og hentning af beskeder via POST er uændret.
+
+Administration → Oplæsning:
+- Læs automatisk ved åbning: oplæser de hentede beskeder én gang, næste gang appen åbnes.
+- Fremhæv tekst under oplæsning: markerer den aktuelle besked. Browserens Web Speech API markerer også ord, når den sender ordpositionssignaler. Fully Kiosk markerer én besked ad gangen med sin eksisterende afslutningssignal-bro.
+- Gem oplæsningsindstillinger.
+- Begge er slået fra som standard. Læs op / Stop oplæsning fungerer stadig manuelt.
+
+Test på Fully Kiosk og almindelig browser. Automatisk oplæsning kan være blokeret på nogle browsere, især ved manglende brugerinteraktion; tryk i så fald Læs op.
