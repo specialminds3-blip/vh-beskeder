@@ -364,7 +364,7 @@ html body{padding-bottom:0}
     </div>
     <div id="bottomControls">
         <div id="notice" role="status"></div>
-        <footer id="version">VH Beskeder · 1.2.9</footer>
+        <footer id="version">VH Beskeder · 1.2.10</footer>
         <div class="vh-read-footer"><button id="read" class="vh-read-button" type="button" aria-pressed="false" disabled>🔊 Læs op</button></div>
     </div>
 
@@ -504,15 +504,15 @@ function cancelAutoRead(){
     clearTimeout(autoReadTimer);autoReadTimer=null;
 }
 function maybeAutoRead(){
-    if(autoReadHandled||!loaded)return;
+    if(autoReadHandled||!loaded||document.hidden)return;
     autoReadHandled=true;
-    if(!speechSettings.auto||!items.length||simulatedDate||simAdmin.open||document.hidden||read.disabled||speaking)return;
-    // Portalen kan samtidig læse appnavnet op. I Fully afbryder portalens TTS-bro
-    // navneoplæsningen; i almindelige browsere gives navnet lidt ekstra tid.
-    const delay=window.parent!==window&&!useFully?2500:350;
+    if(!speechSettings.auto||simulatedDate||simAdmin.open||read.disabled||speaking)return;
+    // Ved webbroen tales der fra den allerede aktiverede portal.
+    // Ved en ældre portal bevares den tidligere ventetid.
+    const delay=window.parent!==window&&!useFully&&!usePortalWebAuto?2500:350;
     autoReadTimer=setTimeout(()=>{
         autoReadTimer=null;
-        if(!document.hidden&&!simAdmin.open&&!simulatedDate&&speechSettings.auto&&loaded&&items.length&&!speaking&&!read.disabled)
+        if(!document.hidden&&!simAdmin.open&&!simulatedDate&&speechSettings.auto&&loaded&&!speaking&&!read.disabled)
             startSpeech(true);
     },delay);
 }
@@ -722,7 +722,10 @@ let speechQueue=[],speechIndex=0,activePart=null,activeCard=null,activeWord=null
 let speechRun=0,portalSpeechId=null,portalSpeechSequence=0;
 const synth=window.speechSynthesis;
 const useFully=typeof fully!=='undefined'&&typeof fully.textToSpeech==='function';
-const usePortalFully=useFully&&window.parent!==window&&new URLSearchParams(location.search).get('vhPortal')==='1';
+const params=new URLSearchParams(location.search);
+const usePortalFully=useFully&&window.parent!==window&&params.get('vhPortal')==='1';
+const usePortalWebAuto=!useFully&&window.parent!==window&&params.get('vhPortal')==='1'&&params.get('vhAutoSpeech')==='1';
+let webAutoRun=false;
 let voices=[];
 function refreshVoices(){
     try{if(synth)voices=synth.getVoices()}catch(e){}
@@ -780,7 +783,7 @@ function makeSpeechQueue(){
 function finishSpeech(){
     ++speechRun;
     portalSpeechId=null;clearTimeout(speechTimer);speechTimer=null;
-    speaking=false;utterance=null;activePart=null;speechQueue=[];speechIndex=0;
+    speaking=false;utterance=null;activePart=null;speechQueue=[];speechIndex=0;webAutoRun=false;
     clearHighlight();
     read.textContent='🔊 Læs op';read.setAttribute('aria-pressed','false');
     if(pendingUpdate&&!document.hidden)reloadAfterUpdate();
@@ -790,7 +793,7 @@ function stopSpeech(message=''){
     speaking=false;utterance=null;portalSpeechId=null;
     clearTimeout(speechTimer);
     try{
-        if(usePortalFully){
+        if(usePortalFully||webAutoRun){
             if(id)window.parent.postMessage({type:'VH_TTS_STOP',id},location.origin);
         }else if(useFully){
             if(typeof fully.stopTextToSpeech==='function')fully.stopTextToSpeech();
@@ -814,9 +817,16 @@ function failSpeech(message){
     finishSpeech();
 }
 window.addEventListener('message',e=>{
-    if(!usePortalFully||e.origin!==location.origin||e.source!==window.parent||!speaking||!portalSpeechId||e.data?.id!==portalSpeechId)return;
+    if((!usePortalFully&&!webAutoRun)||e.origin!==location.origin||e.source!==window.parent||!speaking||!portalSpeechId||e.data?.id!==portalSpeechId)return;
     if(e.data.type==='VH_TTS_DONE')completePart();
-    else if(e.data.type==='VH_TTS_ERROR')failSpeech('Oplæsning kunne ikke gennemføres. Tryk Læs op for at prøve igen.');
+    else if(e.data.type==='VH_TTS_STARTED'&&webAutoRun){
+        clearTimeout(speechTimer);
+        const run=speechRun,part=activePart;
+        speechTimer=setTimeout(()=>{if(speaking&&run===speechRun&&activePart===part)stopSpeech('Oplæsningen stoppede. Tryk Læs op for at prøve igen.')},Math.max(30000,part.text.length*200+15000));
+        notice.textContent='';
+    }
+    else if(e.data.type==='VH_TTS_BOUNDARY'&&webAutoRun&&activePart)highlightBoundary(e.data,activePart);
+    else if(e.data.type==='VH_TTS_ERROR')failSpeech(e.data.error==='not-allowed'?'Automatisk oplæsning er blokeret på denne enhed. Tryk Læs op.':'Oplæsning kunne ikke gennemføres. Tryk Læs op for at prøve igen.');
 });
 window.vhFullySpeechDone=()=>{
     if(useFully&&!usePortalFully&&speaking&&activePart)completePart();
@@ -832,10 +842,11 @@ function playPart(){
     highlightPart(part);
     const run=speechRun,text=part.text;
     const watchdog=()=>{if(speaking&&run===speechRun&&activePart===part)stopSpeech('Oplæsningen stoppede. Tryk Læs op for at prøve igen.')};
-    if(usePortalFully){
+    if(usePortalFully||webAutoRun){
         portalSpeechId=Date.now()+'-'+(++portalSpeechSequence);
-        speechTimer=setTimeout(watchdog,Math.max(30000,text.length*150+15000));
-        window.parent.postMessage({type:'VH_TTS_START',id:portalSpeechId,text},location.origin);
+        speechTimer=setTimeout(watchdog,webAutoRun?15000:Math.max(30000,text.length*150+15000));
+        if(webAutoRun)notice.textContent='Starter automatisk oplæsning…';
+        window.parent.postMessage({type:'VH_TTS_START',id:portalSpeechId,text,webAuto:webAutoRun},location.origin);
         return;
     }
     if(useFully){
@@ -878,7 +889,8 @@ function playPart(){
     }catch(e){failSpeech('Oplæsning kunne ikke startes. Tryk Læs op for at prøve igen.')}
 }
 function startSpeech(automatic=false){
-    if(!loaded||(!useFully&&!synth)||speaking||document.hidden||simAdmin.open)return;
+    if(!loaded||(!useFully&&!synth&&!(automatic&&usePortalWebAuto))||speaking||document.hidden||simAdmin.open)return;
+    webAutoRun=automatic&&usePortalWebAuto;
     clearTimeout(autoReadTimer);autoReadTimer=null;
     ++speechRun;speechQueue=makeSpeechQueue();speechIndex=0;speaking=true;
     read.textContent='■ Stop oplæsning';read.setAttribute('aria-pressed','true');notice.textContent='';
@@ -990,7 +1002,7 @@ async function load() {
         notice.textContent = '';
         if (simAdmin.open) calendarFeedback.textContent = 'Kalenderforbindelsen virker.';
 
-        read.disabled = !(useFully || synth);
+        read.disabled = !(useFully || synth || usePortalWebAuto);
 
         if (read.disabled) {
 
