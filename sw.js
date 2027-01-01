@@ -1,15 +1,15 @@
-const CACHE='vh-beskeder-1.2.12';
+const CACHE='vh-beskeder-1.2.13';
 const BASE=new URL(self.registration.scope);
 const HOME=new URL('./index.html',BASE).href;
 const ASSETS=['./vh-theme.css','./vh-logo.png','./','./index.html','./manifest.json','./icon-192.png','./icon-512.png'].map(f=>new URL(f,BASE).href);
-const CALENDAR=new URL('../vh-faelles/vh-calendar-v1.js',BASE).href;
-const SHARED=['../vh-faelles/vh-header.css','../vh-faelles/vh-header.js','../vh-faelles/vh-logo.png','../vh-faelles/vh-calendar-v1.js'].map(f=>new URL(f,BASE).href);
+const CALENDAR=['../vh-faelles/vh-calendar-v2.js','../vh-faelles/vh-ical-parser-v1.js'].map(p=>new URL(p,BASE).href);
+const SHARED=['../vh-faelles/vh-header.css','../vh-faelles/vh-header.js','../vh-faelles/vh-logo.png','../vh-faelles/vh-calendar-v2.js','../vh-faelles/vh-ical-parser-v1.js'].map(f=>new URL(f,BASE).href);
 
 self.addEventListener('install',e=>e.waitUntil((async()=>{
  const cache=await caches.open(CACHE);
  // Hent friske filer og kontrollér, at den nye kalenderfunktion er uploadet.
- await cache.addAll([...ASSETS,CALENDAR].map(url=>new Request(url,{cache:'reload'})));
- await Promise.all(SHARED.filter(url=>url!==CALENDAR).map(url=>cache.add(new Request(url,{cache:'reload'})).catch(()=>{})));
+ await cache.addAll([...ASSETS,...CALENDAR].map(url=>new Request(url,{cache:'reload'})));
+ await Promise.all(SHARED.filter(url=>!CALENDAR.includes(url)).map(url=>cache.add(new Request(url,{cache:'reload'})).catch(()=>{})));
  await self.skipWaiting();
 })()));
 

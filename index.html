@@ -112,6 +112,7 @@ footer {
 <link rel="stylesheet" href="vh-theme.css">
 <link rel="stylesheet" href="../vh-faelles/vh-header.css">
 <script src="../vh-faelles/vh-header.js"></script>
+<script src="../vh-faelles/vh-ical-parser-v1.js"></script><script src="../vh-faelles/vh-calendar-v2.js"></script>
 
 <style>
 .vh-connected .vh-heading,
@@ -334,6 +335,17 @@ html body{padding-bottom:0}
             <p id="vhSpeechFeedback" class="vh-view-result" role="status"></p>
         </details>
         <h3>Kalenderforbindelse</h3>
+        <p id="vhCalendarSourceStatus" class="admin-note"></p>
+        <p class="admin-note">Tilslut, skift, del eller fjern iCal via hovedportalens Administration → Kalender · Forbind portaler. Nedenfor kan du stadig bruge Apps Script.</p>
+        <details class="vh-view-settings" id="vhCalImportDetails">
+          <summary>Indsæt samlet kalenderkode</summary>
+          <p class="vh-view-hint">Indsæt en samlet VH-kalenderkode, eller et Apps Script-link og en ACCESS_KEY på hver sin linje.</p>
+          <label for="vhCalPaste">Kalenderkode</label>
+          <textarea id="vhCalPaste" rows="3" maxlength="10000" spellcheck="false" autocomplete="off" autocapitalize="off" style="width:100%;font:inherit;padding:10px;border:1px solid #aab8c5;border-radius:8px;resize:vertical" placeholder="VH-CAL-1.…"></textarea>
+          <button type="button" class="vh-save-view" id="vhCalImport">Test og tilslut kalender</button>
+          <p class="vh-view-result" id="vhCalImportStatus" role="status"></p>
+          <p class="vh-view-hint">Vil du sende kalenderen til en anden enhed, så gå til Administration → Kalender · Forbind portaler i hovedportalen.</p>
+        </details>
         <label for="calendarUrl">Apps Script-link</label>
         <input id="calendarUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec">
         <label for="calendarKey">Adgangsnøgle</label>
@@ -341,7 +353,7 @@ html body{padding-bottom:0}
         <p class="admin-note" id="calendarKeyState"></p>
         <button id="calendarSave">Gem og tilslut</button>
         <p class="admin-note" id="calendarFeedback" role="status"></p>
-        <button id="calendarClear" class="admin-secondary">Fjern kalenderforbindelse</button>
+        <button id="calendarClear" class="admin-secondary">Fjern Apps Script-forbindelse</button>
         <h3>Simulér dato</h3>
         <label for="simDate">Vælg dato</label>
         <input id="simDate" type="date">
@@ -362,8 +374,9 @@ html body{padding-bottom:0}
 
     </div>
     <div id="bottomControls">
+        <div id="vhIcalWarning" class="status" role="status" hidden></div>
         <div id="notice" role="status"></div>
-        <footer id="version">VH Beskeder · 1.2.11</footer>
+        <footer id="version">VH Beskeder · 1.2.13</footer>
         <div class="vh-read-footer"><button id="read" class="vh-read-button" type="button" aria-pressed="false" disabled>🔊 Læs op</button></div>
     </div>
 
@@ -477,6 +490,11 @@ function readCalendarSettings() {
 }
 
 let calendarSettings = readCalendarSettings();
+function activeCalendar(){
+    if(window.VHCalendar)return window.VHCalendar.active();
+    try{if(localStorage.getItem('vh-beskeder-source-v1')==='ical')return null;}catch(e){}
+    return calendarSettings;
+}
 const SPEECH_SETTINGS_KEY='vh-beskeder-speech-v2';
 function readSpeechSettings(){
     try{const v=JSON.parse(localStorage.getItem(SPEECH_SETTINGS_KEY)||'null');return {highlight:v?.highlight!==false};}
@@ -504,6 +522,8 @@ document.getElementById('vhSaveSpeech').onclick=()=>{
 const box = document.getElementById('messages');
 const read = document.getElementById('read');
 const notice = document.getElementById('notice');
+const icalWarning = document.getElementById('vhIcalWarning');
+function showIcalWarning(warnings){icalWarning.hidden=!warnings?.length;icalWarning.textContent=warnings?.length?'Nogle aftaler kan ikke vises. Kontrollér kalenderen i administrationen.':'';}
 
 let items = [];
 let loaded = false;
@@ -523,6 +543,8 @@ const calendarFeedback = document.getElementById('calendarFeedback');
 const calendarKeyState = document.getElementById('calendarKeyState');
 
 function refreshCalendarAdmin() {
+    const active=activeCalendar();
+    document.getElementById('vhCalendarSourceStatus').textContent=active?'Aktiv kalender: '+(active.kind==='ical'?'Google Kalender (iCal)':'Apps Script'):'Ingen aktiv kalender.';
     calendarUrlInput.value = calendarSettings ? calendarSettings.url : '';
     calendarKeyInput.value = '';
     calendarKeyState.textContent = calendarSettings
@@ -537,10 +559,40 @@ function openSimulationAdmin() {
     simInput.value = simulatedDate || localDate();
     refreshCalendarAdmin();
     calendarFeedback.textContent = '';
+    document.getElementById('vhCalImportDetails').open=false;
+    document.getElementById('vhCalPaste').value='';
+    document.getElementById('vhCalImportStatus').textContent='';
     if (!simAdmin.open) simAdmin.showModal();
     if(speaking)stopSpeech();
 }
-simAdmin.addEventListener('close', () => { calendarKeyInput.value = ''; });
+let calImportController=null;
+simAdmin.addEventListener('close', () => {
+    calendarKeyInput.value = '';
+    document.getElementById('vhCalPaste').value='';
+    calImportController?.abort();
+});
+document.getElementById('vhCalImport').onclick=async()=>{
+    if(calImportController)return;
+    const api=window.VHCalendar, feedback=document.getElementById('vhCalImportStatus'),button=document.getElementById('vhCalImport');
+    const controller=new AbortController();calImportController=controller;button.disabled=true;
+    try{
+        if(!api)throw Error('Kalendermodulet mangler. Kontrollér filerne på Simply.');
+        const v=api.unpack(document.getElementById('vhCalPaste').value);
+        feedback.textContent='Tester kalenderforbindelsen…';
+        await api.request(v,controller.signal);
+        if(!simAdmin.open||controller.signal.aborted)return;
+        api.save(v);calendarSettings=v;
+        document.getElementById('vhCalPaste').value='';
+        refreshCalendarAdmin();feedback.textContent='Kalenderen virker og er gemt.';switchDate();
+    }catch(e){if(!controller.signal.aborted)feedback.textContent=e.message||'Kunne ikke tilslutte kalenderen.';}
+    finally{calImportController=null;button.disabled=false;}
+};
+window.addEventListener('storage',e=>{
+    if(e.key!==null&&!(window.VHCalendar?.KEYS||[CALENDAR_SETTINGS_KEY]).includes(e.key))return;
+    calImportController?.abort();calendarSettings=readCalendarSettings();
+    if(simAdmin.open)refreshCalendarAdmin();
+    switchDate();
+});
 document.getElementById('calendarSave').onclick = () => {
     const url = calendarUrlInput.value.trim();
     const enteredKey = calendarKeyInput.value.trim();
@@ -549,12 +601,13 @@ document.getElementById('calendarSave').onclick = () => {
         calendarFeedback.textContent = 'Indtast et gyldigt Google Apps Script-link, der slutter med /exec.';
         return;
     }
-    if (!key || key.length < 32) {
-        calendarFeedback.textContent = 'Indtast en adgangsnøgle på mindst 32 tegn.';
+    if (!key || key.length < 32 || key.length > 512) {
+        calendarFeedback.textContent = 'Indtast en adgangsnøgle på mellem 32 og 512 tegn.';
         return;
     }
     try {
-        localStorage.setItem(CALENDAR_SETTINGS_KEY, JSON.stringify({url, key}));
+        if(window.VHCalendar)window.VHCalendar.save({url,key});
+        else {localStorage.setItem(CALENDAR_SETTINGS_KEY, JSON.stringify({url, key}));localStorage.setItem('vh-beskeder-source-v1','script');}
     } catch (e) {
         calendarFeedback.textContent = 'Kunne ikke gemme indstillingerne på denne enhed.';
         return;
@@ -565,9 +618,10 @@ document.getElementById('calendarSave').onclick = () => {
     switchDate();
 };
 document.getElementById('calendarClear').onclick = () => {
-    if (!window.confirm('Vil du fjerne kalenderforbindelsen fra denne enhed?')) return;
+    if (!window.confirm('Vil du fjerne Apps Script-forbindelsen fra denne enhed? iCal påvirkes ikke.')) return;
     try {
         localStorage.removeItem(CALENDAR_SETTINGS_KEY);
+        try{localStorage.removeItem('vh-portal-message-seen-v1')}catch(e){}
     } catch (e) {
         calendarFeedback.textContent = 'Kunne ikke fjerne indstillingerne.';
         return;
@@ -582,7 +636,7 @@ function switchDate() {
     if (speaking) stopSpeech();
     requestGeneration++; if (activeController) activeController.abort();
     busy = false; loaded = false; items = []; signature = ''; read.disabled = true;
-    notice.textContent = ''; status('Henter beskeder...'); date(); load();
+    showIcalWarning([]); notice.textContent = ''; status('Henter beskeder...'); date(); load();
 }
 function endSimulation(reload = true) {
     if (!simulatedDate) return;
@@ -866,7 +920,9 @@ window.addEventListener('pagehide',()=>{
 async function load() {
 
     if (busy) return;
-    if (!calendarSettings) {
+    const configuration=activeCalendar();
+    if (!configuration) {
+        showIcalWarning([]);
         loaded = false;
         items = [];
         signature = '';
@@ -891,7 +947,10 @@ async function load() {
 
     try {
 
-        const configuration = calendarSettings;
+        let data;
+        if(configuration.kind==='ical'){
+            data=await window.VHCalendar.request(configuration,controller.signal,simulatedDate);
+        }else{
         const payload = {key: configuration.key};
         if (simulatedDate) payload.date = simulatedDate;
         const res = await fetch(configuration.url, {
@@ -908,8 +967,10 @@ async function load() {
             throw Error('HTTP');
         }
 
-        const data = await res.json();
+        data = await res.json();
+        }
         if (generation !== requestGeneration) return;
+        showIcalWarning(data?.warnings);
 
         if (!Array.isArray(data)) {
             if (data && data.ok === false && data.error === 'Adgang afvist') {
@@ -951,7 +1012,7 @@ async function load() {
 
         loaded = true;
         notice.textContent = '';
-        if (simAdmin.open) calendarFeedback.textContent = 'Kalenderforbindelsen virker.';
+        if (simAdmin.open) calendarFeedback.textContent = data.warnings?.length?'Kalenderen kunne kun læses delvist.':'Kalenderforbindelsen virker.';
 
         read.disabled = !(useFully || synth || usePortalWebAuto);
 
@@ -964,6 +1025,14 @@ async function load() {
 
     } catch (e) {
         if (generation !== requestGeneration) return;
+        if(configuration.kind==='ical'&&[400,403,413,422].includes(e.status)){
+            if(speaking)stopSpeech();
+            items=[];signature='';loaded=false;read.disabled=true;showIcalWarning([]);
+            status('Kunne ikke få adgang til beskeder.');
+            notice.textContent='Kontrollér iCal-forbindelsen i hovedportalens administration.';
+            if(simAdmin.open)calendarFeedback.textContent=e.message;
+            return;
+        }
 
         if (!loaded) {
 
